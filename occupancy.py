@@ -1,29 +1,45 @@
 import time
-from gpiozero import DigitalInputDevice, DigitalOutputDevice
+from gpiozero import DigitalInputDevice
 
-# Outputs: left square, right square (BCM 17, 27 = physical pins 11, 13)
-OPINS = [17, 27]
-outputs = [DigitalOutputDevice(p) for p in OPINS]  # driven 3.3V / 0V
+COLS, ROWS = 3, 3
 
-# Inputs: left square, right square (BCM 22, 23 = physical pins 15, 16)
-IPINS = [22, 23]
-sensors = [DigitalInputDevice(p, pull_up=True) for p in IPINS]  # value 1 = occupied
+# BCM pin -> (column, row), 1-indexed, row 1 = top
+SQUARES = {
+    17: (3, 1),
+    27: (2, 2),
+}
+sensors = {sq: DigitalInputDevice(p, pull_up=True) for p, sq in SQUARES.items()}  # value 1 = occupied
+
+
+def bit_index(col, row):
+    return (row - 1) * COLS + (col - 1)
+
+
+def bitmap():
+    """Occupancy as an int: bit (row-1)*COLS + (col-1) is set when that square is occupied."""
+    return sum(int(s.value) << bit_index(*sq) for sq, s in sensors.items())
+
+
+def render(bits):
+    lines = []
+    for row in range(1, ROWS + 1):
+        cells = []
+        for col in range(1, COLS + 1):
+            if (col, row) not in sensors:
+                cells.append(" ")  # no sensor wired
+            else:
+                cells.append("X" if (bits >> bit_index(col, row)) & 1 else ".")
+        lines.append(" ".join(cells))
+    return "\n".join(lines)
+
 
 try:
     while True:
-        # Mirror each input onto its output: input HIGH -> output 3.3V
-        for s, out in zip(sensors, outputs):
-            out.value = s.pin.state
-
-        row = " ".join("X" if s.value else "." for s in sensors)
-        raw = " ".join(str(int(s.pin.state)) for s in sensors)  # 1 = HIGH, 0 = LOW
-        print("\033[H\033[J" + row + "    raw: " + raw, flush=True)
+        bits = bitmap()
+        print(f"\033[H\033[J{render(bits)}\n\nbitmap: {bits:0{COLS * ROWS}b} ({bits})", flush=True)
         time.sleep(0.1)
 except KeyboardInterrupt:
     pass
 finally:
-    for out in outputs:
-        out.off()
-        out.close()
-    for s in sensors:
+    for s in sensors.values():
         s.close()

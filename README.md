@@ -1,10 +1,11 @@
 # OverBoard
 
-CURRENTLY: 3x3 Hall-sensor occupancy reader for Raspberry Pi 5.
+CURRENTLY: 3x3 Hall-sensor occupancy reader for Raspberry Pi 5
 
 ## Run
 
+clone and cd into a local copy in your pi, then run:
+
 ```bash
-sudo apt install python3-gpiozero python3-lgpio
 python3 occupancy.py
 ```
