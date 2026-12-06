@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OverBoard</title>
+<style>
+  :root {
+    --bg: #1c1d21;
+    --panel: #26282e;
+    --line: #34373f;
+    --text: #e9e9ec;
+    --muted: #9a9ca6;
+    --light: #eedcb8;
+    --dark: #b48a62;
+    --red: #e5484d;
+    --amber: #f0a43a;
+    --green: #3fb36f;
+    --sq: min(20vw, 22vh, 132px);
+    --glyph-font: "DejaVu Sans", "Segoe UI Symbol", "Noto Sans Symbols 2", serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+    gap: 18px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: .02em; }
+  .badge {
+    font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em;
+    padding: 3px 9px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); color: var(--muted);
+  }
+  .badge.mock { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, transparent); }
+  #message {
+    min-height: 1.4em; font-size: 17px; text-align: center; max-width: 640px;
+  }
+
+  main { display: flex; align-items: center; gap: 28px; }
+
+  .tray {
+    display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 14px;
+    background: var(--panel); border: 1px solid var(--line); transition: opacity .2s, box-shadow .2s;
+  }
+  .tray h2 {
+    margin: 0 0 4px; font-size: 12px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--muted); text-align: center;
+  }
+  .tray.turn { box-shadow: 0 0 0 2px var(--green); }
+  .tray.turn h2 { color: var(--green); }
+  body:not(.setup) .tray .piece { opacity: .3; cursor: default; }
+  .tray .piece {
+    width: calc(var(--sq) * .52); height: calc(var(--sq) * .52);
+    font-size: calc(var(--sq) * .42);
+    border-radius: 10px; cursor: grab; touch-action: none;
+  }
+  .tray .piece:hover { background: rgba(255,255,255,.06); }
+
+  .piece {
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--glyph-font); line-height: 1;
+  }
+  .piece.w { color: #fbfaf7; text-shadow: 0 0 1px #000, 0 1px 0 #2a2116, 0 -1px 0 #2a2116, 1px 0 0 #2a2116, -1px 0 0 #2a2116, 0 3px 6px rgba(0,0,0,.35); }
+  .piece.b { color: #17140f; text-shadow: 0 1px 0 rgba(255,255,255,.25), 0 3px 6px rgba(0,0,0,.3); }
+
+  .board-wrap { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; gap: 6px; }
+  .ranks { display: grid; grid-auto-rows: var(--sq); align-items: center; color: var(--muted); font-size: 12px; }
+  .files { grid-column: 2; display: grid; grid-auto-columns: var(--sq); grid-auto-flow: column; text-align: center; color: var(--muted); font-size: 12px; }
+  #board {
+    display: grid; border-radius: 10px; overflow: hidden;
+    box-shadow: 0 12px 40px rgba(0,0,0,.45), 0 0 0 1px var(--line);
+  }
+  .square {
+    width: var(--sq); height: var(--sq); position: relative;
+    display: flex; align-items: center; justify-content: center; touch-action: none;
+  }
+  .square.light { background: var(--light); }
+  .square.dark { background: var(--dark); }
+  .square .piece { font-size: calc(var(--sq) * .72); width: 100%; height: 100%; }
+  body.setup .square .piece { cursor: grab; }
+  body.mock .square { cursor: pointer; }
+
+  .square::after { content: ""; position: absolute; pointer-events: none; }
+  .square.move::after {
+    width: 26%; height: 26%; border-radius: 50%; background: var(--green); opacity: .85;
+  }
+  .square.move.has-piece::after, .square.move.lifted::after {
+    inset: 5px; width: auto; height: auto; background: none; border-radius: 8px;
+    box-shadow: inset 0 0 0 5px var(--green);
+  }
+  .square.lifted .piece { opacity: .35; }
+  .square.lifted:not(.move)::after { inset: 5px; border-radius: 8px; box-shadow: inset 0 0 0 4px var(--amber); }
+  .square.alert::after {
+    inset: 5px; border-radius: 8px; box-shadow: inset 0 0 0 5px var(--red);
+    animation: pulse 1.1s ease-in-out infinite;
+  }
+  .square.alert:not(.has-piece)::before {
+    content: ""; position: absolute; width: 30%; height: 30%; border-radius: 50%;
+    background: var(--red); animation: pulse 1.1s ease-in-out infinite;
+  }
+  @keyframes pulse { 50% { opacity: .45; } }
+
+  .sensor {
+    position: absolute; top: 6px; right: 6px; width: 10px; height: 10px; border-radius: 50%;
+    border: 2px solid rgba(0,0,0,.35); display: none;
+  }
+  body.mock .sensor { display: block; }
+  .sensor.on { background: #2b6cf6; border-color: #2b6cf6; }
+
+  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; }
+  button {
+    font: inherit; font-weight: 600; color: var(--text); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; padding: 9px 16px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: #4a4e58; background: #2d3037; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: var(--green); border-color: var(--green); color: #0d1f14; }
+  button.primary:hover:not(:disabled) { background: #4cc47e; border-color: #4cc47e; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .segmented button { border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+  .segmented button.on { background: var(--line); color: var(--text); }
+  .hidden { display: none !important; }
+
+  #log {
+    display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; max-width: 640px;
+    color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums;
+  }
+  #log span { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
+
+  #ghost {
+    position: fixed; pointer-events: none; z-index: 10; transform: translate(-50%, -50%);
+    font-size: calc(var(--sq) * .72); filter: drop-shadow(0 8px 10px rgba(0,0,0,.45));
+  }
+  .help { color: var(--muted); font-size: 13px; text-align: center; max-width: 640px; }
+</style>
+</head>
+<body class="setup">
+  <header>
+    <h1>OverBoard</h1>
+    <span class="badge" id="phase">Setup</span>
+    <span class="badge mock hidden" id="mock-badge">Simulated sensors</span>
+  </header>
+
+  <div id="message"></div>
+
+  <main>
+    <div class="tray" id="tray-w"><h2>White</h2></div>
+    <div class="board-wrap">
+      <div class="ranks" id="ranks"></div>
+      <div id="board"></div>
+      <div class="files" id="files"></div>
+    </div>
+    <div class="tray" id="tray-b"><h2>Black</h2></div>
+  </main>
+
+  <div class="controls" id="setup-controls">
+    <div class="segmented" id="first">
+      <button data-color="w">White moves first</button>
+      <button data-color="b">Black moves first</button>
+    </div>
+    <button class="primary" id="start">Start game</button>
+  </div>
+  <div class="controls hidden" id="play-controls">
+    <button id="undo">Undo move</button>
+    <button id="reset">New setup</button>
+  </div>
+
+  <div id="log"></div>
+  <p class="help" id="help"></p>
+
+<script>
+const GLYPH = { K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞", P: "♟" };
+const VS15 = "︎"; // render as text, not emoji
+const KINDS = "KQRBNP";
+
+let state = null;
+let lastJson = "";
+const squares = {};
+
+function pieceEl(code, tag = "div") {
+  const el = document.createElement(tag);
+  el.className = `piece ${code[0]}`;
+  el.textContent = GLYPH[code[1]] + VS15;
+  return el;
+}
+
+async function post(path, body = {}) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (res.ok) render(await res.json());
+}
+
+async function poll() {
+  try {
+    const res = await fetch("/api/state");
+    if (res.ok) render(await res.json());
+  } catch (e) {
+    document.getElementById("message").textContent = "Lost connection to the board…";
+  }
+}
+
+function buildBoard(cols, rows) {
+  const board = document.getElementById("board");
+  board.style.gridTemplateColumns = `repeat(${cols}, var(--sq))`;
+  for (let r = 1; r <= rows; r++) {
+    for (let c = 1; c <= cols; c++) {
+      const sq = document.createElement("div");
+      sq.className = `square ${(c + r) % 2 === 0 ? "dark" : "light"}`;
+      sq.dataset.sq = `${c},${r}`;
+      sq.addEventListener("pointerdown", e => onSquareDown(e, sq.dataset.sq));
+      squares[sq.dataset.sq] = sq;
+      board.appendChild(sq);
+    }
+  }
+  const ranks = document.getElementById("ranks");
+  for (let r = 1; r <= rows; r++) ranks.insertAdjacentHTML("beforeend", `<span>${rows + 1 - r}</span>`);
+  const files = document.getElementById("files");
+  for (let c = 1; c <= cols; c++) files.insertAdjacentHTML("beforeend", `<span>${"abcdefgh"[c - 1]}</span>`);
+
+  for (const color of ["w", "b"]) {
+    const tray = document.getElementById(`tray-${color}`);
+    for (const kind of KINDS) {
+      const el = pieceEl(color + kind);
+      el.title = { K: "King", Q: "Queen", R: "Rook", B: "Bishop", N: "Knight", P: "Pawn" }[kind];
+      el.addEventListener("pointerdown", e => {
+        if (state && state.phase === "setup") startDrag(e, color + kind, null);
+      });
+      tray.appendChild(el);
+    }
+  }
+}
+
+function render(s) {
+  const json = JSON.stringify(s);
+  if (json === lastJson) return;
+  lastJson = json;
+  if (!state) buildBoard(s.cols, s.rows);
+  state = s;
+
+  document.body.classList.toggle("setup", s.phase === "setup");
+  document.body.classList.toggle("mock", s.mock);
+  document.getElementById("mock-badge").classList.toggle("hidden", !s.mock);
+  document.getElementById("phase").textContent = { setup: "Setup", play: "Playing", over: "Game over" }[s.phase];
+  document.getElementById("message").textContent = s.message;
+
+  const occupied = new Set(s.occupied), lifted = new Set(s.lifted), moves = new Set(s.moves), alerts = new Set(s.alerts);
+  for (const [key, el] of Object.entries(squares)) {
+    const code = s.board[key];
+    el.replaceChildren();
+    if (code) el.appendChild(pieceEl(code));
+    const sensor = document.createElement("div");
+    sensor.className = "sensor" + (occupied.has(key) ? " on" : "");
+    el.appendChild(sensor);
+    el.classList.toggle("has-piece", !!code && !lifted.has(key));
+    el.classList.toggle("lifted", lifted.has(key));
+    el.classList.toggle("move", moves.has(key));
+    el.classList.toggle("alert", alerts.has(key));
+  }
+
+  const playing = s.phase !== "setup";
+  for (const color of ["w", "b"]) {
+    document.getElementById(`tray-${color}`).classList.toggle("turn", s.phase === "play" && s.to_move === color);
+  }
+  for (const b of document.querySelectorAll("#first button")) b.classList.toggle("on", b.dataset.color === s.to_move);
+  document.getElementById("setup-controls").classList.toggle("hidden", playing);
+  document.getElementById("play-controls").classList.toggle("hidden", !playing);
+  document.getElementById("start").disabled = !s.can_start;
+  document.getElementById("undo").disabled = !s.can_undo;
+
+  const log = document.getElementById("log");
+  log.replaceChildren(...s.log.map((m, i) => {
+    const el = document.createElement("span");
+    el.textContent = `${i + 1}. ${m.color === "w" ? "White" : "Black"} ${m.text}`;
+    return el;
+  }));
+
+  document.getElementById("help").textContent = s.mock
+    ? "Simulated sensors: click a square to put down or lift a physical piece (blue dot = sensor on)."
+    : (s.phase === "setup" ? "Drag pieces from the side trays onto the board. Drag a piece off the board to remove it." : "");
+}
+
+// ---- dragging (pointer events, so it works with mouse and touch) ----
+let drag = null;
+
+function startDrag(e, piece, from) {
+  e.preventDefault();
+  drag = { piece, from, x0: e.clientX, y0: e.clientY, ghost: null };
+}
+
+function onSquareDown(e, key) {
+  if (!state) return;
+  const piece = state.board[key];
+  if (state.phase === "setup" && piece) startDrag(e, piece, key);
+  else if (state.mock) { e.preventDefault(); drag = { piece: null, from: key, x0: e.clientX, y0: e.clientY, ghost: null }; }
+}
+
+window.addEventListener("pointermove", e => {
+  if (!drag || !drag.piece) return;
+  if (!drag.ghost && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 5) {
+    drag.ghost = pieceEl(drag.piece);
+    drag.ghost.id = "ghost";
+    document.body.appendChild(drag.ghost);
+  }
+  if (drag.ghost) {
+    drag.ghost.style.left = `${e.clientX}px`;
+    drag.ghost.style.top = `${e.clientY}px`;
+  }
+});
+
+window.addEventListener("pointerup", e => {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  if (d.ghost) {
+    d.ghost.remove();
+    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest(".square")?.dataset.sq;
+    if (target && d.from) post("/api/move", { from: d.from.split(","), to: target.split(",") });
+    else if (target) post("/api/place", { square: target.split(","), piece: d.piece });
+    else if (d.from) post("/api/remove", { square: d.from.split(",") });
+  } else if (d.from && state.mock) {
+    post("/api/mock/toggle", { square: d.from.split(",") });
+  }
+});
+
+window.addEventListener("pointercancel", () => { drag?.ghost?.remove(); drag = null; });
+
+for (const b of document.querySelectorAll("#first button")) b.addEventListener("click", () => post("/api/first", { color: b.dataset.color }));
+document.getElementById("start").addEventListener("click", () => post("/api/start"));
+document.getElementById("undo").addEventListener("click", () => post("/api/undo"));
+document.getElementById("reset").addEventListener("click", () => {
+  if (state.phase === "over" || confirm("Abandon this game and go back to setup?")) post("/api/reset");
+});
+
+poll();
+setInterval(poll, 150);
+</script>
+</body>
+</html>
