@@ -5,6 +5,7 @@
 """
 import argparse
 import json
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -135,6 +136,16 @@ class Handler(BaseHTTPRequestHandler):
         pass  # the UI polls constantly; keep the console quiet
 
 
+def lan_address():
+    """This machine's address on the local network (connecting a UDP socket sends nothing)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            return s.getsockname()[0]
+    except OSError:
+        return socket.gethostname() + ".local"
+
+
 def main():
     global sensors, mock
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -152,7 +163,10 @@ def main():
 
     threading.Thread(target=sensor_loop, daemon=True).start()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"OverBoard UI on http://localhost:{args.port}{'  (mock sensors)' if mock else ''}")
+    print(f"OverBoard UI{' (mock sensors)' if mock else ''}:")
+    print(f"  on this machine:   http://localhost:{args.port}")
+    if args.host == "0.0.0.0":
+        print(f"  from other devices: http://{lan_address()}:{args.port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
