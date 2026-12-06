@@ -15,6 +15,9 @@ import feedback
 from game import Game
 
 INDEX = Path(__file__).parent / "static" / "index.html"
+SOUND_DIR = Path(__file__).parent / "sounds"
+SOUND_TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg"}
+SOUND_FALLBACKS = {"move-check": ["move-self"]}  # used when a file is missing
 POLL_SECONDS = 0.02
 STABLE_READS = 3  # a reading must repeat this many times in a row before it counts (debounce)
 
@@ -34,7 +37,7 @@ class MockSensors:
 
 
 lock = threading.Lock()
-game = Game(on_event=feedback.play_sound)
+game = Game()
 sensors = None
 mock = False
 _last_leds = None
@@ -62,6 +65,20 @@ def sensor_loop():
                 game.on_sensors(candidate)
                 refresh_leds()
         time.sleep(POLL_SECONDS)
+
+
+def find_sound(name):
+    """sounds/<name>.mp3 (or .wav/.ogg), falling back to related sounds. None if nothing matches."""
+    if not name.replace("-", "").replace("_", "").isalnum():
+        return None  # plain names only, never paths
+    for ext in SOUND_TYPES:
+        path = SOUND_DIR / f"{name}{ext}"
+        if path.is_file():
+            return path
+    for fallback in SOUND_FALLBACKS.get(name, []):
+        if path := find_sound(fallback):
+            return path
+    return None
 
 
 def parse_sq(value):
@@ -113,6 +130,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, INDEX.read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/api/state":
             self._send_state()
+        elif self.path.startswith("/sounds/") and (path := find_sound(self.path.removeprefix("/sounds/"))):
+            self._send(200, path.read_bytes(), SOUND_TYPES[path.suffix])
         else:
             self._send(404, "not found", "text/plain")
 

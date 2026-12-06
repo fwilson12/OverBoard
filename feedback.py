@@ -1,17 +1,4 @@
-"""Physical feedback: sounds through the Pi's audio output, and the LEDs under the board."""
-import shutil
-import subprocess
-from pathlib import Path
-
-SOUND_DIR = Path(__file__).parent / "sounds"
-
-
-def play_sound(name):
-    """Play sounds/<name>.wav (move, capture, game_over) without blocking. Missing files are skipped."""
-    path = SOUND_DIR / f"{name}.wav"
-    player = shutil.which("aplay")
-    if path.exists() and player:
-        subprocess.Popen([player, "-q", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+"""Physical feedback: the LEDs under the board. (Sounds play in the browser; see static/index.html.)"""
 
 
 def show_leds(moves, alerts):

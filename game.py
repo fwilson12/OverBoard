@@ -128,13 +128,9 @@ def setup_errors(board, to_move):
 
 
 class Game:
-    """Board state plus the physical-move tracker.
+    """Board state plus the physical-move tracker."""
 
-    on_event(name) is called with "move", "capture" or "game_over" so the caller can play sounds.
-    """
-
-    def __init__(self, on_event=lambda name: None):
-        self.on_event = on_event
+    def __init__(self):
         self.occupied = set()
         self.reset()
 
@@ -227,15 +223,14 @@ class Game:
         if promoted:
             text += "=Q"
         self.to_move = other(self.to_move)
-        if in_check(self.board, self.to_move):
+        check = in_check(self.board, self.to_move)
+        if check:
             text += "+"
-        self.log.append({"color": piece[0], "text": text})
+        self.log.append({"color": piece[0], "text": text, "capture": bool(captured), "check": check})
         self._prev_vacated = set()
-        self.on_event("capture" if captured else "move")
         self.result = outcome(self.board, self.to_move)
         if self.result:
             self.phase = "over"
-            self.on_event("game_over")
 
     def undo(self):
         if self.phase in ("play", "over") and self.history:
@@ -302,7 +297,8 @@ class Game:
             "alerts": [key(sq) for sq in alerts],
             "message": self.message(),
             "can_start": self.phase == "setup" and not self.start_errors(),
-            "can_undo": self.phase != "setup" and bool(self.history),
+            "syncing": self.syncing,
+            "can_undo":self.phase != "setup" and bool(self.history),
             "result": self.result,
             "log": self.log,
             "cols": COLS,

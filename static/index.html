@@ -127,6 +127,7 @@
   .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .segmented button { border: 0; border-radius: 0; background: transparent; color: var(--muted); }
   .segmented button.on { background: var(--line); color: var(--text); }
+  button.badge { padding: 3px 9px; border-radius: 999px; font-size: 12px; }
   .hidden { display: none !important; }
 
   #log {
@@ -147,6 +148,7 @@
     <h1>OverBoard</h1>
     <span class="badge" id="phase">Setup</span>
     <span class="badge mock hidden" id="mock-badge">Simulated sensors</span>
+    <button class="badge" id="sound-toggle" title="Play move and capture sounds in this browser"></button>
   </header>
 
   <div id="message"></div>
@@ -183,6 +185,36 @@ const KINDS = "KQRBNP";
 
 let state = null;
 let lastJson = "";
+
+// ---- sounds (the Pi plays them too, if it has a speaker) ----
+// Files live in sounds/ as <name>.mp3 or .wav; the server falls back to a similar sound when one is missing.
+const SOUNDS = Object.fromEntries(["move-self", "capture", "move-check", "illegal", "game-start", "game-end"]
+  .map(n => [n, new Audio(`/sounds/${n}`)]));
+let soundOn = localStorage.getItem("overboard-sound") !== "off";
+function playSound(name) {
+  if (soundOn) SOUNDS[name].cloneNode().play().catch(() => {});  // blocked until the page has been clicked once
+}
+function updateSoundToggle() {
+  document.getElementById("sound-toggle").textContent = soundOn ? "Sound on" : "Sound off";
+}
+document.getElementById("sound-toggle").addEventListener("click", () => {
+  soundOn = !soundOn;
+  localStorage.setItem("overboard-sound", soundOn ? "on" : "off");
+  updateSoundToggle();
+  playSound("move-self");
+});
+updateSoundToggle();
+
+function playEventSounds(prev, s) {
+  if (!prev) return;  // first load: don't replay old moves
+  if (s.log.length > prev.log.length) {
+    const last = s.log[s.log.length - 1];
+    playSound(last.check ? "move-check" : last.capture ? "capture" : "move-self");
+  }
+  if (prev.phase === "setup" && s.phase === "play") playSound("game-start");
+  if (s.phase === "over" && prev.phase !== "over") setTimeout(() => playSound("game-end"), 300);
+  if (s.phase === "play" && !s.syncing && s.alerts.length && !prev.alerts.length) playSound("illegal");
+}
 const squares = {};
 
 function pieceEl(code, tag = "div") {
@@ -242,6 +274,7 @@ function render(s) {
   if (json === lastJson) return;
   lastJson = json;
   if (!state) buildBoard(s.cols, s.rows);
+  playEventSounds(state, s);
   state = s;
 
   document.body.classList.toggle("setup", s.phase === "setup");

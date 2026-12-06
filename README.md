@@ -10,7 +10,7 @@ Clone and cd into a local copy on your Pi, then run:
 python3 server.py
 ```
 
-and open `http://<pi-address>:8000` in a browser (or `http://localhost:8000` on the Pi itself).
+and open the "from other devices" address it prints (`http://<pi-address>:8000`) in a browser on the same network.
 
 To try the UI without sensors (e.g. on your laptop), run `python3 server.py --mock` and click squares to simulate putting pieces down and lifting them.
 
@@ -26,5 +26,5 @@ The game ends by checkmate or stalemate (only when kings are on the board), or w
 
 ## Sounds and LEDs
 
-- Sounds: drop `move.wav`, `capture.wav` and `game_over.wav` into a `sounds/` folder. They are played with `aplay`.
-- LEDs: `feedback.show_leds()` gets the valid-move and problem squares, but doesn't drive any hardware yet.
+- Sounds play in the browser (use the **Sound on/off** button in the header). Browsers only allow sound after you've clicked the page once.
+  - Put `move-self`, `capture`, `move-check`, `illegal`, `game-start` and `game-end` files (`.mp3`, `.wav` or `.ogg`) in `sounds/`. If `move-check` is missing, `move-self` plays instead. Any other missing sound is skipped.- LEDs: `feedback.show_leds()` gets the valid-move and problem squares, but doesn't drive any hardware yet.
