@@ -27,4 +27,6 @@ The game ends by checkmate or stalemate (only when kings are on the board), or w
 ## Sounds and LEDs
 
 - Sounds play in the browser (use the **Sound on/off** button in the header). Browsers only allow sound after you've clicked the page once.
-  - Put `move-self`, `capture`, `move-check`, `illegal`, `game-start` and `game-end` files (`.mp3`, `.wav` or `.ogg`) in `sounds/`. If `move-check` is missing, `move-self` plays instead. Any other missing sound is skipped.- LEDs: `feedback.show_leds()` gets the valid-move and problem squares, but doesn't drive any hardware yet.
+  - Put `move-self`, `capture`, `move-check`, `illegal`, `game-start` and `game-end` files (`.mp3`, `.wav` or `.ogg`) in `sounds/`. If `move-check` is missing, `move-self` plays instead. Any other missing sound is skipped.
+- Status LEDs (BCM pins): green on GPIO16 is lit while it's White's turn, yellow on GPIO21 while it's Black's turn. Red on GPIO20 blinks when the physical board doesn't match the game (an illegal placement, or pieces not yet put back after an undo) and stays lit once the game is over.
+- Square LEDs: `feedback.show_leds()` gets the valid-move and problem squares, but doesn't drive any hardware yet.

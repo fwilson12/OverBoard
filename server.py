@@ -40,6 +40,7 @@ lock = threading.Lock()
 game = Game()
 sensors = None
 mock = False
+lights = None
 _last_leds = None
 
 
@@ -49,6 +50,7 @@ def refresh_leds():
     if (moves, alerts) != _last_leds:
         _last_leds = (moves, alerts)
         feedback.show_leds(moves, alerts)
+    lights.show(game.phase, game.to_move, invalid=bool(alerts))
 
 
 def sensor_loop():
@@ -166,7 +168,7 @@ def lan_address():
 
 
 def main():
-    global sensors, mock
+    global sensors, mock, lights
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mock", action="store_true", help="simulate the sensors (click squares to toggle)")
     parser.add_argument("--host", default="0.0.0.0")
@@ -179,6 +181,8 @@ def main():
     else:
         from occupancy import Sensors
         sensors = Sensors()
+    lights = feedback.StatusLights()
+    refresh_leds()
 
     threading.Thread(target=sensor_loop, daemon=True).start()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
@@ -193,6 +197,7 @@ def main():
     finally:
         server.server_close()
         sensors.close()
+        lights.close()
 
 
 if __name__ == "__main__":
