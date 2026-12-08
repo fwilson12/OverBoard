@@ -2,6 +2,9 @@
 
     python3 server.py           # read the Hall sensors
     python3 server.py --mock    # no sensors: click squares in the UI to place/lift pieces
+
+The page keeps one /api/events stream open (Server-Sent Events) and the server pushes the
+state down it the moment anything changes, so there is no polling delay.
 """
 import argparse
 import json
@@ -18,8 +21,9 @@ INDEX = Path(__file__).parent / "static" / "index.html"
 SOUND_DIR = Path(__file__).parent / "sounds"
 SOUND_TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg"}
 SOUND_FALLBACKS = {"move-check": ["move-self"]}  # used when a file is missing
-POLL_SECONDS = 0.02
+POLL_SECONDS = 0.01
 STABLE_READS = 3  # a reading must repeat this many times in a row before it counts (debounce)
+KEEPALIVE_SECONDS = 15  # comment line on idle event streams, so dead connections get noticed
 
 
 class MockSensors:
@@ -37,6 +41,8 @@ class MockSensors:
 
 
 lock = threading.Lock()
+changed = threading.Condition(lock)  # notified (with lock held) whenever the state changes
+version = 0  # bumped on every change; event streams send the state when it moves
 game = Game()
 sensors = None
 mock = False
@@ -53,6 +59,21 @@ def refresh_leds():
     lights.show(game.phase, game.to_move, invalid=bool(alerts))
 
 
+def bump():
+    """Call with lock held after changing the game: wakes every event stream."""
+    global version
+    version += 1
+    changed.notify_all()
+
+
+def snapshot():
+    """Call with lock held."""
+    state = game.state()
+    state["mock"] = mock
+    state["version"] = version
+    return state
+
+
 def sensor_loop():
     candidate, count, applied = None, 0, None
     while True:
@@ -66,6 +87,7 @@ def sensor_loop():
             with lock:
                 game.on_sensors(candidate)
                 refresh_leds()
+                bump()
         time.sleep(POLL_SECONDS)
 
 
@@ -105,35 +127,61 @@ def handle_action(path, body):
         game.reset()
     elif path == "/api/mock/toggle" and mock:
         sensors.toggle(parse_sq(body["square"]))
-        return  # the sensor loop picks the change up
+        return  # the sensor loop picks the change up and bumps
     else:
         raise KeyError(path)
     refresh_leds()
+    bump()
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, status, body, content_type):
+    protocol_version = "HTTP/1.1"  # keep connections open between requests
+    disable_nagle_algorithm = True  # send small writes (events) immediately
+
+    def _send(self, status, body, content_type, cache="no-store"):
         data = body.encode() if isinstance(body, str) else body
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(data)
 
     def _send_state(self):
         with lock:
-            state = game.state()
-        state["mock"] = mock
+            state = snapshot()
         self._send(200, json.dumps(state), "application/json")
+
+    def _stream_events(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        seen = None
+        try:
+            self.wfile.write(b"retry: 1000\n\n")  # reconnect quickly if the stream drops
+            while True:
+                with changed:
+                    changed.wait_for(lambda: version != seen, timeout=KEEPALIVE_SECONDS)
+                    data = None
+                    if version != seen:
+                        seen = version
+                        data = json.dumps(snapshot())
+                self.wfile.write(f"data: {data}\n\n".encode() if data else b": keepalive\n\n")
+        except OSError:
+            pass  # browser went away
 
     def do_GET(self):
         if self.path == "/":
             self._send(200, INDEX.read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/api/state":
             self._send_state()
+        elif self.path == "/api/events":
+            self._stream_events()
         elif self.path.startswith("/sounds/") and (path := find_sound(self.path.removeprefix("/sounds/"))):
-            self._send(200, path.read_bytes(), SOUND_TYPES[path.suffix])
+            self._send(200, path.read_bytes(), SOUND_TYPES[path.suffix], cache="max-age=3600")
         else:
             self._send(404, "not found", "text/plain")
 
@@ -150,11 +198,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, str(e), "text/plain")
             return
         if self.path == "/api/mock/toggle":
-            time.sleep(POLL_SECONDS * (STABLE_READS + 1))  # let the debounced reading land first
+            self._send(204, b"", "text/plain")  # the change arrives on the event stream once debounced
+            return
         self._send_state()
 
     def log_message(self, *args):
-        pass  # the UI polls constantly; keep the console quiet
+        pass  # keep the console quiet
 
 
 def lan_address():
